@@ -1,0 +1,450 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ──────────────────────────────────────────────
+
+enum UserRole {
+  BRIDE
+  GROOM
+  PARENT_BRIDE
+  PARENT_GROOM
+  SIBLING_BRIDE
+  SIBLING_GROOM
+  COORDINATOR
+  FAMILY_MEMBER
+  GUEST
+}
+
+enum Permission {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+  GUEST_ONLY
+}
+
+enum EventType {
+  NIKKAH
+  MEHNDI
+  SHAADI
+  WALIMA
+  DHOLKI
+  MAYUN
+  SANGEET
+  HALDI
+  ENGAGEMENT
+  BRIDAL_SHOWER
+  CUSTOM
+}
+
+enum RSVPStatus {
+  PENDING
+  CONFIRMED
+  DECLINED
+  TENTATIVE
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum GuestSide {
+  BRIDE
+  GROOM
+  MUTUAL
+}
+
+enum CulturalGroup {
+  KASHMIRI
+  PAKISTANI_PUNJABI
+  PAKISTANI_SINDHI
+  PAKISTANI_PASHTUN
+  PAKISTANI_BALOCHI
+  INDIAN_NORTH
+  INDIAN_SOUTH
+  INDIAN_HYDERABADI
+  BANGLADESHI
+  AFGHAN
+  ARAB
+  SOMALI
+  TURKISH
+  MALAYSIAN_INDONESIAN
+  AFRICAN_MUSLIM
+  CONVERT_WESTERN
+  OTHER
+}
+
+enum MilestoneStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+// ─── NEXTAUTH MODELS ────────────────────────────────────
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String    @unique
+  emailVerified  DateTime?
+  hashedPassword String?
+  image          String?
+  phone          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  accounts            Account[]
+  sessions            Session[]
+  weddingMembers      WeddingMember[]
+  assignedTasks       Task[]                @relation("TaskAssignee")
+  createdTasks        Task[]                @relation("TaskCreator")
+  sentInvitations     WeddingInvitation[]   @relation("InvitationSender")
+  receivedInvitations WeddingInvitation[]   @relation("InvitationRecipient")
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ─── CORE WEDDING MODELS ────────────────────────────────
+
+model Wedding {
+  id             String    @id @default(cuid())
+  name           String
+  brideFirstName String
+  brideLastName  String
+  groomFirstName String
+  groomLastName  String
+  description    String?   @db.Text
+  startDate      DateTime?
+  endDate        DateTime?
+  coverImage     String?
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  members         WeddingMember[]
+  events          Event[]
+  guests          Guest[]
+  tasks           Task[]
+  milestones      Milestone[]
+  goals           Goal[]
+  culturalProfile CulturalProfile?
+  invitations     WeddingInvitation[]
+
+  @@map("weddings")
+}
+
+model WeddingMember {
+  id         String     @id @default(cuid())
+  weddingId  String
+  userId     String
+  role       UserRole
+  permission Permission @default(VIEWER)
+  joinedAt   DateTime   @default(now())
+  isActive   Boolean    @default(true)
+
+  wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([weddingId, userId])
+  @@index([weddingId])
+  @@index([userId])
+  @@map("wedding_members")
+}
+
+model WeddingInvitation {
+  id           String           @id @default(cuid())
+  weddingId    String
+  invitedEmail String
+  role         UserRole         @default(FAMILY_MEMBER)
+  permission   Permission       @default(VIEWER)
+  token        String           @unique @default(cuid())
+  status       InvitationStatus @default(PENDING)
+  sentById     String
+  acceptedById String?
+  expiresAt    DateTime
+  createdAt    DateTime         @default(now())
+
+  wedding    Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  sentBy     User    @relation("InvitationSender", fields: [sentById], references: [id])
+  acceptedBy User?   @relation("InvitationRecipient", fields: [acceptedById], references: [id])
+
+  @@index([token])
+  @@index([weddingId])
+  @@map("wedding_invitations")
+}
+
+// ─── CULTURAL PROFILE ───────────────────────────────────
+
+model CulturalProfile {
+  id               String        @id @default(cuid())
+  weddingId        String        @unique
+  primaryCulture   CulturalGroup
+  secondaryCulture CulturalGroup?
+  customTraditions String[]
+  notes            String?       @db.Text
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+
+  @@map("cultural_profiles")
+}
+
+// ─── EVENTS ─────────────────────────────────────────────
+
+model Event {
+  id           String     @id @default(cuid())
+  weddingId    String
+  name         String
+  type         EventType
+  description  String?    @db.Text
+  date         DateTime
+  startTime    DateTime?
+  endTime      DateTime?
+  venue        String?
+  venueAddress String?
+  city         String?
+  dressCode    String?
+  capacity     Int?
+  leadFamily   GuestSide? @default(MUTUAL)
+  assignedTo   String[]   @default([])
+  linkedGoalId String?    @unique
+  sortOrder    Int        @default(0)
+  isPublic     Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  wedding     Wedding      @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  linkedGoal  Goal?        @relation("EventChecklist", fields: [linkedGoalId], references: [id], onDelete: SetNull)
+  eventGuests EventGuest[]
+
+  @@index([weddingId])
+  @@index([date])
+  @@map("events")
+}
+
+// ─── GUESTS ─────────────────────────────────────────────
+
+model Guest {
+  id             String    @id @default(cuid())
+  weddingId      String
+  firstName      String
+  lastName       String
+  email          String?
+  phone          String?
+  side           GuestSide @default(MUTUAL)
+  household      String?
+  dietaryNeeds   String?
+  isVegetarian   Boolean   @default(false)
+  plusOneAllowed  Boolean   @default(false)
+  plusOneName     String?
+  notes          String?   @db.Text
+  rsvpToken      String?   @unique @default(cuid())
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  wedding     Wedding      @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventGuests EventGuest[]
+
+  @@index([weddingId])
+  @@index([rsvpToken])
+  @@index([weddingId, side])
+  @@map("guests")
+}
+
+model EventGuest {
+  id         String     @id @default(cuid())
+  eventId    String
+  guestId    String
+  rsvpStatus RSVPStatus @default(PENDING)
+  rsvpDate   DateTime?
+  mealChoice String?
+  tableNumber Int?
+  notes      String?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  guest Guest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, guestId])
+  @@index([eventId])
+  @@index([guestId])
+  @@index([rsvpStatus])
+  @@map("event_guests")
+}
+
+// ─── TIMELINE & TASKS ───────────────────────────────────
+
+model Milestone {
+  id             String          @id @default(cuid())
+  weddingId      String
+  title          String
+  description    String?         @db.Text
+  dueDate        DateTime?
+  sortOrder      Int             @default(0)
+  status         MilestoneStatus @default(NOT_STARTED)
+  isFromTemplate Boolean         @default(false)
+  culturalTag    CulturalGroup?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  wedding Wedding @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@index([weddingId])
+  @@index([dueDate])
+  @@map("milestones")
+}
+
+model Task {
+  id             String        @id @default(cuid())
+  weddingId      String
+  milestoneId    String?
+  title          String
+  description    String?       @db.Text
+  status         TaskStatus    @default(TODO)
+  priority       TaskPriority  @default(MEDIUM)
+  dueDate        DateTime?
+  assigneeId     String?
+  createdById    String
+  isFromTemplate Boolean       @default(false)
+  culturalTag    CulturalGroup?
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  wedding   Wedding    @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  milestone Milestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  assignee  User?      @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy User       @relation("TaskCreator", fields: [createdById], references: [id])
+
+  @@index([weddingId])
+  @@index([milestoneId])
+  @@index([assigneeId])
+  @@index([status])
+  @@map("tasks")
+}
+
+// ─── GOALS & SUBTASKS (DRAG-AND-DROP TIMELINE) ─────────
+
+model Goal {
+  id               String    @id @default(cuid())
+  weddingId        String
+  name             String
+  description      String?   @db.Text
+  color            String    @default("#10b981")
+  dueDate          DateTime?
+  assignedTo       String[]  @default([])
+  sortOrder        Int       @default(0)
+  isEventChecklist Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  wedding      Wedding       @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  linkedEvent  Event?        @relation("EventChecklist")
+  subtasks     Subtask[]
+  comments     GoalComment[]
+
+  @@index([weddingId])
+  @@index([sortOrder])
+  @@index([dueDate])
+  @@map("goals")
+}
+
+model Subtask {
+  id         String    @id @default(cuid())
+  goalId     String
+  name       String
+  completed  Boolean   @default(false)
+  dueDate    DateTime?
+  assignedTo String[]  @default([])
+  sortOrder  Int       @default(0)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@index([sortOrder])
+  @@index([dueDate])
+  @@map("subtasks")
+}
+
+model GoalComment {
+  id         String   @id @default(cuid())
+  goalId     String
+  authorName String
+  message    String   @db.Text
+  createdAt  DateTime @default(now())
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@index([createdAt])
+  @@map("goal_comments")
+}
